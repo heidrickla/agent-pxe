@@ -1,0 +1,17 @@
+[package]
+name = "pxe-tftp"
+description = "TFTP codec, a sans-IO transfer state machine and the UDP server loop."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rustix = { version = "1.1", features = ["event"] }
+served-root.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

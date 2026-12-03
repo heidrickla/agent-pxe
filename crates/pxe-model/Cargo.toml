@@ -1,0 +1,12 @@
+[package]
+name = "pxe-model"
+description = "Declarative data: payloads, recipes, menu, clients, protected list, jobs, approvals, events, audit records."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

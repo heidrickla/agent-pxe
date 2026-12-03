@@ -1,0 +1,53 @@
+# /etc/agent-pxe/agent-pxe.toml for the pxe VM: one served interface, answering one test VM.
+# Replace the interface name, its VLAN and the MAC (all three appear once each) before the
+# first start; `agent-pxe selfcheck --config /etc/agent-pxe/agent-pxe.toml` checks the result.
+
+[[interface]]
+name = "ens192"
+vlan = 51
+management = true
+
+# Only these MACs are answered, on every boot path. Every other machine gets nothing: no
+# proxyDHCP offer, no TFTP, no HTTP, and the ruleset drops its boot traffic by source MAC.
+# The list is required: a configuration without it does not load, and an empty list answers
+# nobody. At most 1024 MACs. The server verifies the loaded ruleset at start and every 2 s,
+# and does not start or keep serving without it. require_answer_only is no longer a key and
+# is refused as unknown.
+[clients]
+answer_only = ["52:54:00:e2:e0:01"]
+
+# The HTTP and status ports. Each must differ from the other, from SSH (22), from the boot
+# UDP ports (67, 69, 514, 4011) and from 61000 to 61999, which TFTP transfers are sent from;
+# an overlap is refused at load.
+[ports]
+http = 80
+status = 8080
+
+[visibility]
+log_dir = "/var/log/agent-pxe"
+
+# Stands in for the control surface's documents until milestone 6 (SPEC Configuration).
+[static]
+protected = "protected.toml"
+
+[[static.stage]]
+stage = "vendor:debian-13"
+arch = "x64-uefi"
+path = "debian-installer/amd64/bootnetx64.efi"
+
+[[static.client]]
+mac = "52:54:00:e2:e0:01"
+first_stage = "vendor:debian-13"
+note = "the test VM"
+
+[[static.mount]]
+prefix = "debian-installer"
+dir = "/srv/agent-pxe/debian-installer"
+
+[[static.vendor_config]]
+path = "debian-installer/amd64/grub/grub.cfg"
+template = "grub.cfg.in"
+
+[[static.vendor_config]]
+path = "preseed/debian-13.cfg"
+template = "preseed.cfg.in"

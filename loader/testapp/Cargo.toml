@@ -1,0 +1,17 @@
+[package]
+name = "testapp"
+description = "A tiny EFI application for the end-to-end tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "testapp"
+test = false
+bench = false
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "pxe-wire"
+description = "The loader document format and loader event format, shared by server and loader."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,12 @@
+[package]
+name = "pxe-drivers"
+description = "Machine drivers for power, netboot-once and console, image conversion, crop and scale."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

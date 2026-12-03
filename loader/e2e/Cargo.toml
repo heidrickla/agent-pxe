@@ -1,0 +1,17 @@
+[package]
+name = "loader-e2e"
+description = "End-to-end tests of the loader: QEMU with OVMF in a private network namespace."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "loader-e2e"
+test = false
+
+[dependencies]
+pxe-wire = { path = "../../crates/pxe-wire" }
+
+[lints]
+workspace = true

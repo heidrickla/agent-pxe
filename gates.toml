@@ -1,0 +1,52 @@
+# The gates a change passes before it lands: the steps of the forge CI (.gitea/workflows/ci.yml),
+# except `cargo test --doc`, which the workspace has no doctests for. Each runs when a path it
+# builds from changed; fmt runs on every change, since a landing needs at least one gate.
+
+[[gate]]
+name = "fmt"
+command = ["cargo", "fmt", "--check"]
+
+[[gate]]
+name = "loader-fmt"
+command = ["cargo", "fmt", "--check", "--all", "--manifest-path", "loader/Cargo.toml"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "clippy"
+command = ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "test"
+command = ["cargo", "nextest", "run", "--locked", "--workspace"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "deny"
+command = ["cargo", "deny", "check"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "package"
+command = ["cargo", "xtask", "package", "--verify"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "loader-clippy"
+command = ["cargo", "clippy", "--locked", "--manifest-path", "loader/Cargo.toml", "--target", "x86_64-unknown-uefi", "--", "-D", "warnings"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "loader-build"
+command = ["cargo", "build", "--locked", "--manifest-path", "loader/Cargo.toml", "--release", "--target", "x86_64-unknown-uefi"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "loader-host-clippy"
+command = ["cargo", "clippy", "--locked", "--manifest-path", "loader/Cargo.toml", "-p", "pxe-loader", "--lib", "--tests", "-p", "loader-e2e", "--", "-D", "warnings"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]
+
+[[gate]]
+name = "loader-test"
+command = ["cargo", "test", "--locked", "--manifest-path", "loader/Cargo.toml", "-p", "pxe-loader", "--lib"]
+paths = ["crates/**", "loader/**", "xtask/**", "deploy/**", "docs/DEPLOY.md", ".cargo/**", "Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "rust-toolchain.toml"]

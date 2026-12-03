@@ -1,0 +1,18 @@
+[package]
+name = "pxe-loader"
+description = "The agent-pxe UEFI boot loader."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pxe-loader"
+test = false
+bench = false
+
+[dependencies]
+pxe-wire = { path = "../../crates/pxe-wire" }
+
+[lints]
+workspace = true

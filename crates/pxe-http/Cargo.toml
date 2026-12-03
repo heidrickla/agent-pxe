@@ -1,0 +1,22 @@
+[package]
+name = "pxe-http"
+description = "HTTP/1.1 request parser, response writer, static file serving with ranges and the router."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+pxe-model.workspace = true
+served-root.workspace = true
+rustix = { version = "1.1", features = ["event"] }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { version = "1.1", features = ["net", "process"] }
+
+[lints]
+workspace = true

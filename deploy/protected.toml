@@ -1,0 +1,8 @@
+# The protected list: [[entry]] tables (name, macs, uuids, note) for machines that get no
+# boot answer without an approved job (SPEC Protected machines). Empty protects nobody; the
+# answer-only list in agent-pxe.toml still limits the server to the machines it names.
+#
+# Every entry needs at least one MAC: the MAC is the identity the boot paths enforce, and an
+# entry without one makes the whole list unreadable, so nobody is answered. UUIDs only
+# corroborate: a request whose UUID names an entry is refused as that entry, and one whose
+# UUID differs from the UUIDs of the entry its MAC names is refused.

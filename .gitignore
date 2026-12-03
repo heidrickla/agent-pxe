@@ -1,0 +1,12 @@
+/target
+/loader/target
+/agent-pxe/
+*.pending-snap
+*.profraw
+settings.local.json
+# Agent instruction files stay local.
+CLAUDE.md
+AGENTS.md
+CONTRIBUTING.md
+.cursorrules
+.claude/

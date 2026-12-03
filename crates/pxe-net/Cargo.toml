@@ -1,0 +1,19 @@
+[package]
+name = "pxe-net"
+description = "Per-interface sockets, interface address discovery and the multi-homing checks (Linux)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+pxe-model.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix.workspace = true
+
+[lints]
+workspace = true

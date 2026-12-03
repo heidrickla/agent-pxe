@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  RUST_VERSION: 1.98.1
+
+jobs:
+  gates:
+    name: Workspace and loader gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy -c rustfmt -t x86_64-unknown-uefi -t x86_64-unknown-linux-musl
+          rustup default "$RUST_VERSION"
+
+      - name: cargo-deny and cargo-nextest
+        timeout-minutes: 15
+        run: |
+          v=0.20.2
+          d=cargo-deny-$v-x86_64-unknown-linux-musl
+          curl -sSfL -o "$RUNNER_TEMP/$d.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$v/$d.tar.gz"
+          echo "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f  $RUNNER_TEMP/$d.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$d.tar.gz" --strip-components=1 -C "$HOME/.cargo/bin" "$d/cargo-deny"
+          cargo install --locked cargo-nextest@0.9.146
+
+      - name: Format
+        run: |
+          cargo fmt --check
+          cargo fmt --check --all --manifest-path loader/Cargo.toml
+
+      - name: Lint
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: |
+          cargo nextest run --locked --workspace
+          cargo test --locked --workspace --doc
+
+      - name: Supply chain
+        run: cargo deny check
+
+      - name: Package reproducibility
+        run: cargo xtask package --verify
+
+      - name: Loader
+        run: |
+          cargo clippy --locked --manifest-path loader/Cargo.toml --target x86_64-unknown-uefi -- -D warnings
+          cargo build --locked --manifest-path loader/Cargo.toml --release --target x86_64-unknown-uefi
+          cargo clippy --locked --manifest-path loader/Cargo.toml -p pxe-loader --lib --tests -p loader-e2e -- -D warnings
+          cargo test --locked --manifest-path loader/Cargo.toml -p pxe-loader --lib

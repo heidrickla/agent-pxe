@@ -1,0 +1,33 @@
+# The ruleset agent-pxe renders from its configuration and the interfaces' current addresses
+# (SPEC Multi-homing invariants; with an answer-only list, boot ports match source MACs).
+# Loaded before the server and removed when this unit stops.
+[Unit]
+Description=agent-pxe nftables ruleset
+Documentation=file:///usr/local/share/doc/agent-pxe/DEPLOY.md
+Before=agent-pxe.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=agent-pxe-firewall
+RuntimeDirectoryMode=0700
+ExecStart=/bin/sh -c 'exec /usr/local/bin/agent-pxe render-firewall --config /etc/agent-pxe/agent-pxe.toml > /run/agent-pxe-firewall/ruleset.nft'
+ExecStart=/usr/sbin/nft -f /run/agent-pxe-firewall/ruleset.nft
+ExecStop=/usr/sbin/nft delete table inet agent_pxe
+
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

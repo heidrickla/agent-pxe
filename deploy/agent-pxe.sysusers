@@ -1,0 +1,2 @@
+# The static system user agent-pxe.service runs as (systemd-sysusers(8)): no login, no home.
+u agent-pxe - "agent-pxe network boot server" - /usr/sbin/nologin

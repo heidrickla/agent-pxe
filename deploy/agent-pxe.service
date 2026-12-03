@@ -1,0 +1,66 @@
+# agent-pxe, the network boot server (SPEC Deployment). Installed by docs/DEPLOY.md and not
+# enabled: the pxe VM runs on demand, and the server starts with `systemctl start agent-pxe`.
+[Unit]
+Description=agent-pxe network boot server
+Documentation=file:///usr/local/share/doc/agent-pxe/DEPLOY.md
+# No server without its ruleset: the firewall unit starts first, and stopping it stops this.
+Requires=agent-pxe-firewall.service
+After=agent-pxe-firewall.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=5min
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStartPre=/usr/local/bin/agent-pxe selfcheck --config /etc/agent-pxe/agent-pxe.toml
+ExecStart=/usr/local/bin/agent-pxe serve --config /etc/agent-pxe/agent-pxe.toml
+Restart=on-failure
+RestartSec=5s
+
+# A static system user (deploy/agent-pxe.sysusers), holding nothing on disk but its state and
+# log directories. Not DynamicUser=yes: it implies RestrictSUIDSGID=yes, whose seccomp filter
+# answers every openat2 with ENOSYS (it cannot read the mode inside open_how), and the server
+# confines every file open with openat2 and RESOLVE_BENEATH, so it could serve nothing.
+User=agent-pxe
+Group=agent-pxe
+RemoveIPC=yes
+StateDirectory=agent-pxe
+LogsDirectory=agent-pxe
+UMask=0027
+
+# Ports below 1024, and reading the loaded ruleset: `nft list table` is an nfnetlink request,
+# which the kernel allows only with CAP_NET_ADMIN, reads included. The self-check and the
+# server read it (SPEC Answer-only list); nothing in agent-pxe writes network state.
+# SO_BINDTODEVICE needs no capability on Linux 5.7 and later.
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_ADMIN
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# /proc/net/arp (the neighbour table) and /proc/sys/net (the forwarding check) are read, so
+# ProcSubset=pid is not set.
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+# RestrictSUIDSGID is not set, for the reason given at User= above. What that leaves: the
+# server could mark a file it owns in its state or log directory set-user-ID, which grants only
+# this user's rights; NoNewPrivileges keeps the server itself from gaining any.
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

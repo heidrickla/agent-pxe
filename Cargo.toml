@@ -1,0 +1,62 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+exclude = ["loader"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[workspace.dependencies]
+agent-pxe = { path = "crates/agent-pxe" }
+pxe-catalog = { path = "crates/pxe-catalog" }
+pxe-dhcp = { path = "crates/pxe-dhcp" }
+pxe-drivers = { path = "crates/pxe-drivers" }
+pxe-http = { path = "crates/pxe-http" }
+pxe-model = { path = "crates/pxe-model" }
+pxe-net = { path = "crates/pxe-net" }
+pxe-notify = { path = "crates/pxe-notify" }
+pxe-store = { path = "crates/pxe-store" }
+pxe-tftp = { path = "crates/pxe-tftp" }
+pxe-wire = { path = "crates/pxe-wire" }
+served-root = { path = "crates/served-root" }
+ctrlc = { version = "3.5", features = ["termination"] }
+nix = { version = "0.31", features = ["net", "process", "signal", "socket"] }
+proptest = { version = "1.7", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile = "3"
+toml = "1"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+# Input handling never panics: no unchecked indexing, unwrap, expect or panic outside tests.
+indexing_slicing = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+
+[profile.release]
+debug = "line-tables-only"
+
+# The shipped binary (`cargo xtask package`): no debug information and no symbols, built with
+# the build host's paths remapped, so nothing of the host is in it.
+[profile.ship]
+inherits = "release"
+debug = false
+strip = "symbols"
