@@ -26,6 +26,15 @@ Tests that need a clock take an injected one, so timing tests run in millisecond
 
 Each run removes what it made on exit, failure or signal and keeps its run directory as evidence. [PLAN.md](PLAN.md) lists what each scenario checks.
 
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `crates/` | The `agent-pxe` server and its DHCP, TFTP, HTTP, networking, model, wire format and served-root libraries. |
+| `loader/` | The UEFI loader, a test EFI application and the QEMU end-to-end harness in a separate workspace. |
+| `xtask/` | Server end-to-end tests and release packaging. |
+| `deploy/` | Example configuration, templates, protected list and systemd units. |
+
 ## Contributing
 
 Open an issue before a large change. A pull request passes the gates above, adds tests for what it changes, and uses Conventional Commits (`type(scope): description`, for example `fix(tftp): refuse a zero blksize`).

@@ -82,15 +82,6 @@ agent-pxe serve --config /etc/agent-pxe/agent-pxe.toml
 | OVMF never sends a DISCOVER under QEMU | OVMF 2025.02 offers network boot only with a random number generator; keep `virtio-rng-pci` on the QEMU line. |
 | `agent-pxe selfcheck` reports `<iface> is up with an IPv4 address` failed | The configuration names an interface this host lacks; set `[[interface]] name` and `vlan` to the host's served interface. |
 
-## Layout
-
-| Path | Content |
-|---|---|
-| `crates/` | The server (`agent-pxe`) and its libraries (`pxe-dhcp`, `pxe-tftp`, `pxe-http`, `pxe-net`, `pxe-model`, `pxe-wire`, `served-root`). |
-| `loader/` | The UEFI loader, a test EFI application and the QEMU end-to-end harness, in its own workspace. |
-| `xtask/` | Server end-to-end tests in network namespaces with QEMU and OVMF (`cargo xtask e2e multihome`, `debian`, `unit`) and the release tar (`cargo xtask package`). |
-| `deploy/` | The example configuration, templates, protected list and systemd units the release tar carries. |
-
 ## Documentation
 
 | Document | Content |
