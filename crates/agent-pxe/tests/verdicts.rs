@@ -387,14 +387,24 @@ fn verdicts(policy: Policy, uuid: Option<[u8; 16]>) -> [bool; 3] {
 #[test]
 fn every_protocol_gives_each_machine_state_the_same_verdict() {
     let mut wrong = Vec::new();
-    for (name, policy, uuid, answered) in states() {
-        let got = verdicts(policy, uuid);
-        if got != [answered; 3] {
-            wrong.push(format!(
-                "{name}: dhcp {} tftp {} http {}, expected {answered}",
-                got[0], got[1], got[2]
-            ));
-        }
+    // Each row owns its listeners and policy. Overlap their receive bounds while
+    // keeping the protocol sequence within each row and reporting failures in table order.
+    for batch in states().chunks(8) {
+        std::thread::scope(|scope| {
+            let probes: Vec<_> = batch
+                .iter()
+                .map(|(_, policy, uuid, _)| scope.spawn(|| verdicts(policy.clone(), *uuid)))
+                .collect();
+            for ((name, _, _, answered), probe) in batch.iter().zip(probes) {
+                let got = probe.join().unwrap();
+                if got != [*answered; 3] {
+                    wrong.push(format!(
+                        "{name}: dhcp {} tftp {} http {}, expected {answered}",
+                        got[0], got[1], got[2]
+                    ));
+                }
+            }
+        });
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
