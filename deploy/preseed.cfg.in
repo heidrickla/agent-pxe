@@ -43,6 +43,8 @@ tasksel tasksel/first multiselect
 d-i pkgsel/upgrade select none
 d-i pkgsel/install-language-support boolean false
 d-i pkgsel/run_tasksel boolean false
+# Secure Boot starts only the signed loaders, which are recommended packages and off above.
+d-i pkgsel/include string shim-signed grub-efi-amd64-signed
 d-i pkgsel/language-packs multiselect
 popularity-contest popularity-contest/participate boolean false
 d-i grub-installer/only_debian boolean true

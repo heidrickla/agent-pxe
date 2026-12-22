@@ -24,3 +24,4 @@ sudo agent-pxe setup
 - `systemctl start agent-pxe` returns once the listeners are open, and fails when they do not open.
 - The generated boot menus and preseed address name the HTTP port, so a port other than 80 works.
 - `agent-pxe setup` does not take over an installation made by hand. Keep running that one with `docs/DEPLOY.md`, or take it out first with the Remove steps there and then run setup.
+- An installation that asks nothing used to leave out Debian's signed boot loaders, so a machine with Secure Boot on did not start from its new disk. It now installs them.

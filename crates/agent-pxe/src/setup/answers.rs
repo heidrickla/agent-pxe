@@ -94,6 +94,9 @@ pub(super) fn ssh_key(text: &str) -> Result<String, String> {
     }
 }
 
+/// The template's package list: what an installed disk needs to start under Secure Boot.
+const LOADERS: &str = "d-i pkgsel/include string shim-signed grub-efi-amd64-signed";
+
 impl Answers {
     /// What an answers file must hold for this computer; the key is replaced by its text.
     pub(super) fn check(&mut self, link: &Link) -> Result<(), String> {
@@ -184,12 +187,13 @@ template = "grub.cfg.in"
     /// The installer's answers, when it asks nothing.
     pub(super) fn preseed(&self) -> Option<String> {
         let key = self.ssh_key.as_deref().filter(|_| !self.erase.is_empty())?;
-        let base = include_str!("../../../../deploy/preseed.cfg.in").replace("pxe-test", "debian");
+        let base = include_str!("../../../../deploy/preseed.cfg.in")
+            .replace("pxe-test", "debian")
+            .replace(LOADERS, &format!("{LOADERS} openssh-server sudo"));
         // The account has no password, so SSH with the key is the only way in, and sudo
         // cannot ask for one. ssh_key() left nothing in the key that a shell or debconf reads.
         Some(format!(
-            "{base}d-i pkgsel/include string openssh-server sudo
-d-i preseed/late_command string in-target install -d -m 700 -o debian -g debian /home/debian/.ssh; echo '{key}' > /target/home/debian/.ssh/authorized_keys; in-target chown debian:debian /home/debian/.ssh/authorized_keys; echo 'debian ALL=(ALL) NOPASSWD: ALL' > /target/etc/sudoers.d/debian; in-target chmod 440 /etc/sudoers.d/debian
+            "{base}d-i preseed/late_command string in-target install -d -m 700 -o debian -g debian /home/debian/.ssh; echo '{key}' > /target/home/debian/.ssh/authorized_keys; in-target chown debian:debian /home/debian/.ssh/authorized_keys; echo 'debian ALL=(ALL) NOPASSWD: ALL' > /target/etc/sudoers.d/debian; in-target chmod 440 /etc/sudoers.d/debian
 "
         ))
     }
@@ -300,6 +304,9 @@ mod tests {
         let p = a.preseed().unwrap();
         assert!(p.contains(&format!("echo '{KEY}' >")), "{p}");
         assert!(!p.contains("pxe-test") && !p.contains("me@example"), "{p}");
+        // debconf keeps only the last answer to a question, so there is one list.
+        let lists: Vec<&str> = p.lines().filter(|l| l.contains("pkgsel/include")).collect();
+        assert_eq!(lists, [format!("{LOADERS} openssh-server sudo")]);
     }
 
     #[test]
