@@ -1,0 +1,26 @@
+#!/bin/sh
+# Removing keeps the answers, the fetched installer and the logs; purging deletes them.
+set -e
+case "$1" in
+    remove)
+        if [ -e /etc/sysctl.d/60-agent-pxe.conf ]; then
+            rm -f /etc/sysctl.d/60-agent-pxe.conf
+            echo "The network settings setup made (rp_filter, arp_ignore, arp_announce) end when this computer next starts."
+        fi
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+        fi
+        if [ -d /etc/agent-pxe ]; then
+            echo "Kept: /etc/agent-pxe, /srv/agent-pxe and /var/log/agent-pxe. Delete them with: sudo apt purge agent-pxe"
+        fi
+        ;;
+    purge)
+        rm -rf /etc/agent-pxe /srv/agent-pxe/debian-installer /var/lib/agent-pxe /var/log/agent-pxe
+        rm -f /srv/agent-pxe/debian-installer.sha256
+        # Files of your own under it stay.
+        rmdir /srv/agent-pxe 2>/dev/null || true
+        if getent passwd agent-pxe >/dev/null; then
+            userdel agent-pxe
+        fi
+        ;;
+esac

@@ -24,7 +24,7 @@ jobs:
 
       - name: Rust toolchain
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy -c rustfmt -t x86_64-unknown-uefi -t x86_64-unknown-linux-musl
+          rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy -c rustfmt -t x86_64-unknown-uefi -t x86_64-unknown-linux-musl -t aarch64-unknown-linux-musl
           rustup default "$RUST_VERSION"
 
       - name: cargo-deny and cargo-nextest
@@ -50,11 +50,16 @@ jobs:
           cargo nextest run --locked --workspace
           cargo test --locked --workspace --doc
 
+      - name: Carried crate
+        run: vendor/guided-setup/vendor.sh check
+
       - name: Supply chain
         run: cargo deny check
 
       - name: Package reproducibility
-        run: cargo xtask package --verify
+        run: |
+          cargo xtask package --verify
+          cargo xtask package --target aarch64-unknown-linux-musl
 
       - name: Loader
         run: |

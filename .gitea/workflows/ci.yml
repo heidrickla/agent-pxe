@@ -32,6 +32,7 @@ jobs:
           cargo deny --version | grep -F ' 0.20.2'
           rustup target list --installed | grep -qxF x86_64-unknown-uefi
           rustup target list --installed | grep -qxF x86_64-unknown-linux-musl
+          rustup target list --installed | grep -qxF aarch64-unknown-linux-musl
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -58,13 +59,18 @@ jobs:
           cargo nextest run --locked --workspace
           cargo test --locked --workspace --doc
 
+      - name: Carried crate
+        run: vendor/guided-setup/vendor.sh check
+
       - name: Supply chain
         timeout-minutes: 10
         run: cargo deny check
 
       - name: Package reproducibility
         timeout-minutes: 30
-        run: cargo xtask package --verify
+        run: |
+          cargo xtask package --verify
+          cargo xtask package --target aarch64-unknown-linux-musl
 
       - name: Loader
         timeout-minutes: 15

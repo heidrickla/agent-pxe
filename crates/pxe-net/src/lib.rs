@@ -12,6 +12,8 @@ pub mod neighbour;
 pub mod ruleset;
 #[cfg(target_os = "linux")]
 pub mod sock;
+#[cfg(target_os = "linux")]
+pub mod tap;
 pub mod wol;
 
 pub use firewall::{FirewallInterface, FirewallPorts, render};

@@ -11,3 +11,5 @@ pub mod host;
 pub mod selfcheck;
 #[cfg(target_os = "linux")]
 pub mod serve;
+#[cfg(target_os = "linux")]
+pub mod setup;

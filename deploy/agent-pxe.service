@@ -1,5 +1,5 @@
-# agent-pxe, the network boot server (SPEC Deployment). Installed by docs/DEPLOY.md and not
-# enabled: the pxe VM runs on demand, and the server starts with `systemctl start agent-pxe`.
+# agent-pxe, the network boot server (SPEC Deployment). Installing it neither starts nor enables
+# it: `agent-pxe setup` does, after a yes, or `systemctl start agent-pxe` by hand.
 [Unit]
 Description=agent-pxe network boot server
 Documentation=file:///usr/local/share/doc/agent-pxe/DEPLOY.md
@@ -11,7 +11,8 @@ StartLimitIntervalSec=5min
 StartLimitBurst=5
 
 [Service]
-Type=exec
+# Started once every listener of an interface is open.
+Type=notify
 ExecStartPre=/usr/local/bin/agent-pxe selfcheck --config /etc/agent-pxe/agent-pxe.toml
 ExecStart=/usr/local/bin/agent-pxe serve --config /etc/agent-pxe/agent-pxe.toml
 Restart=on-failure

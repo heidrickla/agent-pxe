@@ -170,11 +170,12 @@ fn run(args: &[String]) -> Result<bool, String> {
         }
         "package" => {
             let f = Flags::parse(rest, &["verify"])?;
-            let (tar, sum) = package::run(
+            for (file, sum) in package::run(
                 f.get("target").unwrap_or(package::DEFAULT_TARGET),
                 f.has("verify"),
-            )?;
-            println!("{sum}  {}", tar.display());
+            )? {
+                println!("{sum}  {}", file.display());
+            }
             Ok(true)
         }
         "addr-server" => {

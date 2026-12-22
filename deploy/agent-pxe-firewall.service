@@ -5,6 +5,8 @@
 Description=agent-pxe nftables ruleset
 Documentation=file:///usr/local/share/doc/agent-pxe/DEPLOY.md
 Before=agent-pxe.service
+# Stopping the server opens the host again, and restarting it renders its new configuration.
+PartOf=agent-pxe.service
 After=network-online.target
 Wants=network-online.target
 

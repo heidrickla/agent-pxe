@@ -1,6 +1,8 @@
-# Deploying agent-pxe
+# Installing agent-pxe by hand
 
-Installs the server on an Ubuntu 24.04 VM from the release tar, with the Debian 13 netboot chain the end-to-end test boots, answering only the machines in its answer-only list. Every command runs on the VM as a user with sudo, from the directory holding the tar.
+`sudo agent-pxe setup` from the Debian package does all of this and is the way to install it (see the README). This is the long way, for another system, for more than one served network, or to serve something other than Debian: a configuration changed by hand is yours, and setup will not touch it.
+
+It installs the server on an Ubuntu 24.04 VM from the release tar, with the Debian 13 netboot chain the end-to-end test boots, answering only the machines in its answer-only list. Every command runs on the VM as a user with sudo, from the directory holding the tar.
 
 ## The release tar
 
@@ -10,7 +12,7 @@ Built on a Linux host (WSL Debian works) from the repository:
 cargo xtask package
 ```
 
-It prints `<sha256>  <path>` and writes `agent-pxe-<version>-x86_64-unknown-linux-musl.tar.gz` and its `.sha256` file under the target directory's `package/`. The musl binary is static and runs on any x86_64 Linux. For a glibc build (dynamically linked against the build host's glibc, which must be no newer than Ubuntu 24.04's 2.39):
+It writes `agent-pxe-<version>-x86_64-unknown-linux-musl.tar.gz` and the Debian package `agent-pxe_amd64.deb`, each with a `.sha256` file, under the target directory's `package/`, and prints `<sha256>  <path>` for both. `--target aarch64-unknown-linux-musl` builds the two for arm64. The musl binary is static and runs on any x86_64 Linux. For a glibc build (dynamically linked against the build host's glibc, which must be no newer than Ubuntu 24.04's 2.39):
 
 ```sh
 cargo xtask package --target x86_64-unknown-linux-gnu
@@ -61,17 +63,22 @@ sudo systemctl daemon-reload
 
 ## Content: the Debian 13 netboot chain
 
-The same tarball the end-to-end test boots (`xtask/src/debian.rs`), fetched over HTTPS from deb.debian.org and checked against its pinned sha256 (the pin traces to the archive's signed `InRelease` through `SHA256SUMS`):
+Debian's network installer as it is now, fetched over HTTPS from deb.debian.org and checked against the archive's signed index. A point release of Debian deletes the files of the one before, so there is no fixed address or hash to give here.
 
 ```sh
-curl --proto =https --tlsv1.2 -fsSLo netboot.tar.gz https://deb.debian.org/debian/dists/trixie/main/installer-amd64/20250803%2Bdeb13u7/images/netboot/netboot.tar.gz
-echo "82b46512931807ac314aaf0d9921163a806a2bd8a584d9c88ad17814a5691c5f  netboot.tar.gz" | sha256sum -c
+sudo apt-get install -y curl gpgv debian-archive-keyring
+D=https://deb.debian.org/debian/dists/trixie
+I=main/installer-amd64/current/images
+curl --proto =https --tlsv1.2 -fsSL -o InRelease "$D/InRelease" -o SHA256SUMS "$D/$I/SHA256SUMS" -o netboot.tar.gz "$D/$I/netboot/netboot.tar.gz"
+gpgv --keyring /usr/share/keyrings/debian-archive-keyring.gpg --output Release InRelease
+grep " $I/SHA256SUMS\$" Release | grep "$(sha256sum < SHA256SUMS | cut -d' ' -f1)"
+grep "$(sha256sum < netboot.tar.gz | cut -d' ' -f1)  ./netboot/netboot.tar.gz" SHA256SUMS
 sudo install -d -m 0755 /srv/agent-pxe
-sudo tar -xzf netboot.tar.gz --no-same-owner -C /srv/agent-pxe
-rm netboot.tar.gz
+sudo tar -xzf netboot.tar.gz --no-same-owner --same-permissions -C /srv/agent-pxe
+rm InRelease Release SHA256SUMS netboot.tar.gz
 ```
 
-A Debian point release retires that directory. If the URL answers 404, the pin in `xtask/src/debian.rs` moves to the new release first (verified the same way), and this file with it.
+`gpgv` must name at least one good signature and no bad one; on Ubuntu 24.04 it also says that it lacks the newest of Debian's keys. Each `grep` must print a line: one that prints nothing means the files do not belong together, so stop there.
 
 The chain served from `/srv/agent-pxe/debian-installer`: Debian's signed shim (`bootnetx64.efi`) as the first stage over TFTP, its grub, the `grub.cfg` the server generates from `grub.cfg.in`, then the installer kernel and initrd over HTTP and the preseed from `preseed.cfg.in`. The preseed installs Debian 13 from deb.debian.org on the machine's only disk, erasing it, and powers off. It is for the test VM made for this server, never for a machine with data.
 
@@ -122,12 +129,12 @@ sudo nft list table inet agent_pxe
 sudo tail -f /var/log/agent-pxe/events.jsonl
 ```
 
-Starting `agent-pxe` starts `agent-pxe-firewall` first, which renders the ruleset into `/run/agent-pxe-firewall/ruleset.nft` and loads it. A machine not on the list shows as `client-not-listed` events (at most one a minute per protocol and machine) and in the drop counter of `nft list table inet agent_pxe`; it gets no answer.
+Starting `agent-pxe` starts `agent-pxe-firewall` first, which renders the ruleset into `/run/agent-pxe-firewall/ruleset.nft` and loads it; stopping or restarting `agent-pxe` does the same to it. `systemctl start` returns once the listeners are open, and fails when they do not open. A machine not on the list shows as `client-not-listed` events (at most one a minute per protocol and machine) and in the drop counter of `nft list table inet agent_pxe`; it gets no answer.
 
-To stop and remove the ruleset:
+To stop it, and remove the ruleset with it:
 
 ```sh
-sudo systemctl stop agent-pxe agent-pxe-firewall
+sudo systemctl stop agent-pxe
 ```
 
 To start the server at every boot instead (not the default): `sudo systemctl enable agent-pxe`.

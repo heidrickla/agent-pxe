@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --package xtask --"
+
+# The toolchain's own linker, so the arm64 build needs no other compiler.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"

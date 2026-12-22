@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "xtask"]
-exclude = ["loader"]
+exclude = ["loader", "vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,6 +22,7 @@ pxe-store = { path = "crates/pxe-store" }
 pxe-tftp = { path = "crates/pxe-tftp" }
 pxe-wire = { path = "crates/pxe-wire" }
 served-root = { path = "crates/served-root" }
+guided-setup = { path = "vendor/guided-setup" }
 ctrlc = { version = "3.5", features = ["termination"] }
 nix = { version = "0.32", features = ["net", "process", "signal", "socket"] }
 proptest = { version = "1.7", default-features = false, features = ["std"] }

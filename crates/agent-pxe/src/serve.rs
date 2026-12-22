@@ -157,6 +157,7 @@ fn run(config: Config, queue: Arc<Queued>) -> Result<(), String> {
         return Err("no served interface could be opened".to_owned());
     }
     supervise(&common);
+    ready();
     for t in threads {
         let _ = t.join();
     }
@@ -164,6 +165,25 @@ fn run(config: Config, queue: Arc<Queued>) -> Result<(), String> {
         Some(fault) => Err(fault),
         None if STOP.load(Ordering::SeqCst) => Err("stopped by a service failure".to_owned()),
         None => Ok(()),
+    }
+}
+
+/// Tells systemd that the listeners are open (`sd_notify(3)`), so starting the unit fails when
+/// they do not open. Outside systemd there is nobody to tell.
+fn ready() {
+    use std::os::linux::net::SocketAddrExt as _;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::net::{SocketAddr, UnixDatagram};
+    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else {
+        return;
+    };
+    let told = match path.as_bytes().strip_prefix(b"@") {
+        Some(name) => SocketAddr::from_abstract_name(name),
+        None => SocketAddr::from_pathname(&path),
+    }
+    .and_then(|to| UnixDatagram::unbound()?.send_to_addr(b"READY=1", &to));
+    if let Err(e) = told {
+        eprintln!("agent-pxe: cannot tell systemd that it is ready: {e}");
     }
 }
 

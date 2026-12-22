@@ -23,18 +23,18 @@ use crate::multihome::{GW_NS, SERVER_NS, load_firewall, start_server};
 use crate::report::Checks;
 
 /// Debian 13's netboot tree, verified when pinned: the archive's `InRelease` (signed by the
-/// Debian trixie stable and automatic archive keys, checked with `sqv`) lists
-/// `main/installer-amd64/20250803+deb13u7/images/SHA256SUMS` as 31a1a4fc…8dec, and that file
+/// Debian trixie stable and automatic archive keys, checked with `gpgv`) lists
+/// `main/installer-amd64/20250803+deb13u8/images/SHA256SUMS` as cf5f674a…c4c1, and that file
 /// lists this tarball's sha256.
-const NETBOOT_URL: &str = "https://deb.debian.org/debian/dists/trixie/main/installer-amd64/20250803%2Bdeb13u7/images/netboot/netboot.tar.gz";
-const NETBOOT_SHA256: &str = "82b46512931807ac314aaf0d9921163a806a2bd8a584d9c88ad17814a5691c5f";
+const NETBOOT_URL: &str = "https://deb.debian.org/debian/dists/trixie/main/installer-amd64/20250803%2Bdeb13u8/images/netboot/netboot.tar.gz";
+const NETBOOT_SHA256: &str = "d458e18257374a123a507c20b64d1f4706cd2a4495401a140b9c4407925c7796";
 
 /// The netinst image whose archive (`dists/trixie`, the base system's pool) the install reads
-/// from our HTTP at `/debian`. Its kernel ABI (6.12.107+deb13) matches the netboot installer's.
+/// from our HTTP at `/debian`. Its kernel ABI (6.12.117+deb13) matches the netboot installer's.
 /// cdimage redirects to an HTTPS mirror of its own.
-const NETINST_URL: &str = "https://cdimage.debian.org/cdimage/release/13.7.0/amd64/iso-cd/debian-13.7.0-amd64-netinst.iso";
-/// From cdimage's `SHA256SUMS` for 13.7.0, read 2026-11-12.
-const NETINST_SHA256: &str = "a7ef94ac2fb9a7fec454552abd629b7cc9d5155c886165a45649f5ce6167e355";
+const NETINST_URL: &str = "https://cdimage.debian.org/cdimage/release/13.8.0/amd64/iso-cd/debian-13.8.0-amd64-netinst.iso";
+/// From cdimage's `SHA256SUMS` for 13.8.0, read 2026-12-22.
+const NETINST_SHA256: &str = "3770c7a54890f7574a68a8b402e553806a81d6bccfb379554caad3a9a857931e";
 
 const OVMF_CODE: &str = "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd";
 const OVMF_VARS: &str = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd";
@@ -133,7 +133,7 @@ fn netinst() -> Result<PathBuf, String> {
     if tree.join("dists/trixie/Release").is_file() {
         return Ok(tree);
     }
-    let iso = dir.join("debian-13.7.0-amd64-netinst.iso");
+    let iso = dir.join("debian-13.8.0-amd64-netinst.iso");
     if !iso.is_file() || sha256(&iso)? != NETINST_SHA256 {
         let part = dir.join("netinst.iso.part");
         lab::run_bounded(

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Removing stops the server, and with it the firewall rules it runs behind.
+set -e
+if [ "$1" = remove ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl stop agent-pxe.service agent-pxe-firewall.service
+    fi
+    systemctl disable agent-pxe.service 2>/dev/null || true
+fi

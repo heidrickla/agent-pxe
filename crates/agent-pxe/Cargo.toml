@@ -12,10 +12,15 @@ pxe-http.workspace = true
 pxe-model.workspace = true
 pxe-net.workspace = true
 pxe-tftp.workspace = true
+pxe-wire.workspace = true
 served-root.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+guided-setup.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

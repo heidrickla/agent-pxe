@@ -298,7 +298,10 @@ fn probe(xtask: &Path, args: &[String], bound: Duration) -> Result<Vec<Value>, S
 
 /// Builds the package, unpacks it and installs it into the staged root; the boot script.
 fn prepare(dir: &Path) -> Result<PathBuf, String> {
-    let (tar, sum) = crate::package::run(crate::package::DEFAULT_TARGET, false)?;
+    let (tar, sum) = crate::package::run(crate::package::DEFAULT_TARGET, false)?
+        .into_iter()
+        .next()
+        .ok_or("no tar was built")?;
     eprintln!("xtask: installing {sum}  {}", tar.display());
     let unpacked = dir.join("package");
     std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;

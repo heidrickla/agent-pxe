@@ -1,6 +1,7 @@
 //! The agent-pxe server: proxyDHCP, TFTP, HTTP, the control socket and the status page.
 //!
 //! ```text
+//! agent-pxe setup [--answers <file> [--yes]]
 //! agent-pxe [serve] --config <file>
 //! agent-pxe render-firewall --config <file>
 //! agent-pxe selfcheck --config <file> [--json]
@@ -10,7 +11,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: agent-pxe [serve] --config <file>
+const USAGE: &str = "usage: agent-pxe setup [--answers <file> [--yes]]
+       agent-pxe [serve] --config <file>
        agent-pxe render-firewall --config <file>
        agent-pxe selfcheck --config <file> [--json]
        agent-pxe wol --config <file> --vlan <n> --mac <mac>";
@@ -18,6 +20,10 @@ const USAGE: &str = "usage: agent-pxe [serve] --config <file>
 /// The parsed command line.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
+    Setup {
+        answers: Option<PathBuf>,
+        yes: bool,
+    },
     Serve(PathBuf),
     RenderFirewall(PathBuf),
     SelfCheck {
@@ -36,6 +42,23 @@ fn parse(args: &[String]) -> Result<Command, String> {
         Some((v, rest)) if !v.starts_with('-') => (v.as_str(), rest),
         _ => ("serve", args),
     };
+    if verb == "setup" {
+        return match rest {
+            [] => Ok(Command::Setup {
+                answers: None,
+                yes: false,
+            }),
+            [flag, file, more @ ..]
+                if flag == "--answers" && (more.is_empty() || more == ["--yes"]) =>
+            {
+                Ok(Command::Setup {
+                    answers: Some(file.into()),
+                    yes: !more.is_empty(),
+                })
+            }
+            _ => Err("setup takes nothing, or --answers <file>, or that and --yes".into()),
+        };
+    }
     let mut config = None;
     let mut vlan = None;
     let mut mac = None;
@@ -91,6 +114,9 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<(), String> {
     let load = agent_pxe::config::Config::load;
     match command {
+        Command::Setup { answers, yes } => {
+            agent_pxe::setup::run(&agent_pxe::setup::Options { answers, yes })
+        }
         Command::Serve(path) => agent_pxe::serve::serve(load(&path)?),
         Command::RenderFirewall(path) => {
             let config = load(&path)?;
@@ -172,8 +198,19 @@ mod tests {
             parse(&args("selfcheck --json --config c")),
             parse(&args("selfcheck --config c --json"))
         );
+        assert_eq!(
+            parse(&args("setup --answers a.toml --yes")),
+            Ok(Command::Setup {
+                answers: Some("a.toml".into()),
+                yes: true
+            })
+        );
+        assert!(parse(&args("setup")).is_ok());
         for bad in [
             "",
+            "setup --yes",
+            "setup --answers",
+            "setup --answers a --config c",
             "serve --config c --json",
             "selfcheck --config c --vlan 1",
             "wol --config c --vlan 51",

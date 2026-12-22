@@ -1,0 +1,16 @@
+#!/bin/sh
+# Makes the server's account. The configuration is `agent-pxe setup`'s, and nothing starts here;
+# an upgrade restarts a server that runs.
+set -e
+if [ "$1" = configure ]; then
+    systemd-sysusers agent-pxe.conf
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        if [ -n "${2:-}" ]; then
+            systemctl try-restart agent-pxe.service || echo "agent-pxe did not restart; see: journalctl -u agent-pxe" >&2
+        fi
+    fi
+    if [ ! -e /etc/agent-pxe/agent-pxe.toml ]; then
+        echo "agent-pxe is installed and not running. Set it up with: sudo agent-pxe setup"
+    fi
+fi

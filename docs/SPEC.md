@@ -481,7 +481,7 @@ Each check prints pass or fail; a failure prints the command or action that fixe
 | API version matches `pxectl` | Deploy the matching release |
 | Every configured interface up with its address | The netplan file and interface |
 | Forwarding off, nftables ruleset loaded | `agent-pxe render-firewall` and reload |
-| Protected list readable | `agent-pxe init`, or restore the log |
+| Protected list readable | `agent-pxe setup`, or restore the log |
 | Hold off | `pxectl hold off` |
 | The recipe validates; its payloads verified | `pxectl recipe check`, `pxectl payload put` |
 | The machine's VLAN is served | The interface to add |

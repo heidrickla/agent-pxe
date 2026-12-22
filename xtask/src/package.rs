@@ -9,6 +9,10 @@
 //! component. `--verify` builds it twice, from copies of the tree under two roots with two
 //! home directories, user names and target directories, and requires the two tars to be
 //! byte-identical and clean of all of them.
+//!
+//! Beside the tar, the same files as a Debian package, `agent-pxe_<architecture>.deb`: the
+//! binary and the units under `/usr`, the system user, and the maintainer scripts of
+//! `deploy/debian`. `agent-pxe setup` writes the configuration.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -33,6 +37,11 @@ const FILES: &[(&str, &str)] = &[
     ("deploy/protected.toml", "etc/protected.toml"),
     ("docs/DEPLOY.md", "DEPLOY.md"),
 ];
+
+/// What the package needs on the host: the ruleset, setup's own commands, and what fetching and
+/// checking Debian's installer takes.
+const DEPENDS: &str =
+    "nftables, iproute2, curl, ca-certificates, gpgv, debian-archive-keyring, systemd";
 
 /// The two builds of `--verify`: a root below the scratch directory, a user name and a home.
 /// The roots differ in depth and the names in length, so a path or name that reaches the
@@ -146,7 +155,8 @@ fn remaps(marks: &[(&'static str, String)]) -> String {
 /// The marks found in `bytes`, by name. A mark counts only as whole path components: the byte
 /// after it ends the component (`/`, a quote, NUL, the end of the data) and does not continue
 /// a name, so `/root` does not match the preseed's `passwd/root-login` but does match a
-/// string that ends in `/root`.
+/// string that ends in `/root`. A path counts only from its root: a cargo home of `/cargo` is
+/// not in the remapped `/build/cargo`. The user name counts anywhere in a path.
 fn found(bytes: &[u8], marks: &[(&'static str, String)]) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     for (what, m) in marks {
@@ -154,10 +164,12 @@ fn found(bytes: &[u8], marks: &[(&'static str, String)]) -> Vec<&'static str> {
         if m.is_empty() || out.contains(what) {
             continue;
         }
-        let hit = bytes
-            .windows(m.len())
-            .enumerate()
-            .any(|(i, w)| w == m && bytes.get(i + m.len()).is_none_or(|&b| !continues(b)));
+        let hit = bytes.windows(m.len()).enumerate().any(|(i, w)| {
+            let before = i.checked_sub(1).and_then(|i| bytes.get(i));
+            w == m
+                && bytes.get(i + m.len()).is_none_or(|&b| !continues(b))
+                && (*what == "the user name" || before.is_none_or(|&b| !continues(b)))
+        });
         if hit {
             out.push(what);
         }
@@ -269,13 +281,13 @@ fn output_bounded(program: &str, args: &[&str], bound: Duration) -> Result<Vec<u
 }
 
 /// Builds the package binary for `target` from the tree at `root` into the target directory
-/// `targets`, stages the files and writes the tar; returns its path.
+/// `targets`, stages the files and writes the tar and the Debian package; returns their paths.
 fn build(
     root: &Path,
     targets: &Path,
     target: &str,
     marks: &[(&'static str, String)],
-) -> Result<PathBuf, String> {
+) -> Result<Vec<PathBuf>, String> {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let flags = format!("CARGO_ENCODED_RUSTFLAGS={}", remaps(marks));
     lab::run_bounded(
@@ -322,6 +334,15 @@ fn build(
     std::fs::write(stage.join("ruleset.example.nft"), example_ruleset(root)?)
         .map_err(|e| e.to_string())?;
     let tar = out.join(format!("{name}.tar.gz"));
+    pack(&out, &name, &tar)?;
+    // Nothing of the build host ships: the binary and every member, read back from the tar.
+    scan(&tar, marks)?;
+    let deb = deb(root, &out, &binary, target, marks)?;
+    Ok(vec![tar, deb])
+}
+
+/// A reproducible tar of `name` under `dir`.
+fn pack(dir: &Path, name: &str, tar: &Path) -> Result<(), String> {
     lab::run_bounded(
         "tar",
         &[
@@ -334,16 +355,116 @@ fn build(
             "--mode=u+rwX,go+rX,go-w",
             "--use-compress-program=gzip -n",
             "-C",
-            &out.to_string_lossy(),
+            &dir.to_string_lossy(),
             "-cf",
             &tar.to_string_lossy(),
-            &name,
+            name,
         ],
         Duration::from_mins(5),
-    )?;
-    // Nothing of the build host ships: the binary and every member, read back from the tar.
-    scan(&tar, marks)?;
-    Ok(tar)
+    )
+    .map(|_| ())
+}
+
+/// Debian's name for the architecture of `target`.
+fn architecture(target: &str) -> Result<&'static str, String> {
+    match target.split('-').next() {
+        Some("x86_64") => Ok("amd64"),
+        Some("aarch64") => Ok("arm64"),
+        _ => Err(format!("no Debian architecture is known for {target}")),
+    }
+}
+
+/// An ar archive of `members`, as a Debian package is one (deb(5)).
+fn ar(members: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut out = b"!<arch>\n".to_vec();
+    for (name, bytes) in members {
+        let size = bytes.len();
+        out.extend(
+            format!(
+                "{name:<16}{:<12}{:<6}{:<6}{:<8}{size:<10}`\n",
+                0, 0, 0, 100_644
+            )
+            .bytes(),
+        );
+        out.extend(bytes);
+        if size % 2 == 1 {
+            out.push(b'\n');
+        }
+    }
+    out
+}
+
+/// The Debian package of the built `binary`; no version in its name, so that a link to the
+/// latest release stays the same.
+fn deb(
+    root: &Path,
+    out: &Path,
+    binary: &Path,
+    target: &str,
+    marks: &[(&'static str, String)],
+) -> Result<PathBuf, String> {
+    let architecture = architecture(target)?;
+    let stage = out.join("deb");
+    if stage.exists() {
+        std::fs::remove_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
+    }
+    let read = |from: &str| std::fs::read(root.join(from)).map_err(|e| format!("{from}: {e}"));
+    let program = std::fs::read(binary).map_err(|e| format!("{}: {e}", binary.display()))?;
+    let kib = program.len().div_ceil(1024);
+    let mut files = vec![("data/usr/bin/agent-pxe".to_owned(), program, 0o755)];
+    for unit in ["agent-pxe.service", "agent-pxe-firewall.service"] {
+        // The units name the paths of an install by hand.
+        let text = String::from_utf8_lossy(&read(&format!("deploy/{unit}"))?)
+            .replace("/usr/local/", "/usr/");
+        let to = format!("data/usr/lib/systemd/system/{unit}");
+        files.push((to, text.into_bytes(), 0o644));
+    }
+    for (from, to) in [
+        (
+            "deploy/agent-pxe.sysusers",
+            "usr/lib/sysusers.d/agent-pxe.conf",
+        ),
+        ("docs/DEPLOY.md", "usr/share/doc/agent-pxe/DEPLOY.md"),
+        ("LICENSE", "usr/share/doc/agent-pxe/copyright"),
+    ] {
+        files.push((format!("data/{to}"), read(from)?, 0o644));
+    }
+    for script in ["postinst", "prerm", "postrm"] {
+        let text = read(&format!("deploy/debian/{script}"))?;
+        files.push((format!("control/{script}"), text, 0o755));
+    }
+    let control = format!(
+        "Package: agent-pxe\nVersion: {}\nArchitecture: {architecture}\n\
+         Maintainer: heidrickla <6357770+heidrickla@users.noreply.github.com>\n\
+         Installed-Size: {kib}\nDepends: {DEPENDS}\nSection: net\nPriority: optional\n\
+         Homepage: https://github.com/heidrickla/agent-pxe\n\
+         Description: network boot server beside an existing DHCP server\n \
+         Boots the machines you list, and no others, into Debian's installer over the\n \
+         network. Set it up with: sudo agent-pxe setup\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    files.push(("control/control".to_owned(), control.into_bytes(), 0o644));
+    for (to, bytes, mode) in files {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dest = stage.join(to);
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&dest, bytes)
+            .and_then(|()| std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(mode)))
+            .map_err(|e| format!("{}: {e}", dest.display()))?;
+    }
+    let mut members = vec![("debian-binary", b"2.0\n".to_vec())];
+    for (part, member) in [("control", "control.tar.gz"), ("data", "data.tar.gz")] {
+        let tar = stage.join(member);
+        pack(&stage.join(part), ".", &tar)?;
+        scan(&tar, marks)?;
+        let bytes = std::fs::read(&tar).map_err(|e| format!("{}: {e}", tar.display()))?;
+        members.push((member, bytes));
+    }
+    let deb = out.join(format!("agent-pxe_{architecture}.deb"));
+    std::fs::write(&deb, ar(&members)).map_err(|e| format!("{}: {e}", deb.display()))?;
+    Ok(deb)
 }
 
 /// Writes `<tar>.sha256` beside the tar and returns the sum.
@@ -361,21 +482,22 @@ fn record_sum(tar: &Path) -> Result<String, String> {
 
 /// Builds the package for `target` here; with `verify`, builds it twice from copies of the
 /// tree under other roots, homes, user names and target directories, requires the tars to be
-/// byte-identical, and ships the first. Returns the tar's path and sha256.
-pub(crate) fn run(target: &str, verify: bool) -> Result<(PathBuf, String), String> {
+/// byte-identical, and ships the first. Returns the path and sha256 of the tar and the package.
+pub(crate) fn run(target: &str, verify: bool) -> Result<Vec<(PathBuf, String)>, String> {
     let root = root();
     let targets = target_dir()?;
     if !verify {
-        let tar = build(&root, &targets, target, &host_marks(&root))?;
-        let sum = record_sum(&tar)?;
-        return Ok((tar, sum));
+        return build(&root, &targets, target, &host_marks(&root))?
+            .into_iter()
+            .map(|f| record_sum(&f).map(|sum| (f, sum)))
+            .collect();
     }
     let scratch = targets.join("package-verify");
     let result = verify_in(&root, &targets, &scratch, target);
     let cleaned = std::fs::remove_dir_all(&scratch);
-    let (tar, sum) = result?;
+    let shipped = result?;
     cleaned.map_err(|e| format!("{}: {e}", scratch.display()))?;
-    Ok((tar, sum))
+    Ok(shipped)
 }
 
 /// The two builds of `--verify` under `scratch`, compared and scanned.
@@ -384,14 +506,14 @@ fn verify_in(
     targets: &Path,
     scratch: &Path,
     target: &str,
-) -> Result<(PathBuf, String), String> {
+) -> Result<Vec<(PathBuf, String)>, String> {
     if scratch.exists() {
         std::fs::remove_dir_all(scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
     }
     let files = tree_files(root)?;
     // Every root, home and user name involved, the invoking one included.
     let mut marks = host_marks(root);
-    let mut tars = Vec::new();
+    let mut builds = Vec::new();
     for (i, (place, user)) in VERIFY_BUILDS.iter().enumerate() {
         let copy = scratch.join(place);
         for f in &files {
@@ -404,7 +526,7 @@ fn verify_in(
         }
         let home = scratch.join(format!("home{i}")).join(user);
         let built = scratch.join(format!("target{i}"));
-        let tar = build_as(&copy, &home, user, &built, target)?;
+        let made = build_as(&copy, &home, user, &built, target)?;
         marks.push(("a verify root", copy.to_string_lossy().into_owned()));
         marks.push(("a verify home", home.to_string_lossy().into_owned()));
         marks.push((
@@ -412,13 +534,30 @@ fn verify_in(
             built.to_string_lossy().into_owned(),
         ));
         marks.push(("a verify user name", format!("/{user}")));
-        tars.push(tar);
+        builds.push(made);
     }
-    let [first, second] = tars.as_slice() else {
-        return Err("verify made other than two tars".into());
+    let [first, second] = builds.as_slice() else {
+        return Err("verify made other than two builds".into());
     };
-    for tar in &tars {
-        scan(tar, &marks)?;
+    first
+        .iter()
+        .zip(second)
+        .map(|(a, b)| same(a, b, targets, &marks))
+        .collect()
+}
+
+/// Requires the two builds' file to be byte-identical and free of `marks`, and ships the first.
+fn same(
+    first: &Path,
+    second: &Path,
+    targets: &Path,
+    marks: &[(&'static str, String)],
+) -> Result<(PathBuf, String), String> {
+    // The package's own tars were each scanned as they were made, and `ar` adds only sizes.
+    if first.extension().is_some_and(|e| e == "gz") {
+        for tar in [first, second] {
+            scan(tar, marks)?;
+        }
     }
     let a = std::fs::read(first).map_err(|e| format!("{}: {e}", first.display()))?;
     let b = std::fs::read(second).map_err(|e| format!("{}: {e}", second.display()))?;
@@ -440,7 +579,7 @@ fn verify_in(
     }
     let out = targets.join("package");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-    let shipped = out.join(first.file_name().ok_or("a tar without a name")?);
+    let shipped = out.join(first.file_name().ok_or("a file without a name")?);
     std::fs::copy(first, &shipped).map_err(|e| format!("{}: {e}", shipped.display()))?;
     let sum = record_sum(&shipped)?;
     Ok((shipped, sum))
@@ -490,7 +629,7 @@ fn build_as(
     user: &str,
     targets: &Path,
     target: &str,
-) -> Result<PathBuf, String> {
+) -> Result<Vec<PathBuf>, String> {
     use std::os::unix::fs::symlink;
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let real_home = var("HOME").ok_or("HOME is not set")?;
@@ -527,8 +666,14 @@ fn build_as(
             String::from_utf8_lossy(&out.stderr)
         ));
     }
-    let name = format!("agent-pxe-{}-{target}.tar.gz", env!("CARGO_PKG_VERSION"));
-    Ok(targets.join("package").join(name))
+    let out = targets.join("package");
+    Ok(vec![
+        out.join(format!(
+            "agent-pxe-{}-{target}.tar.gz",
+            env!("CARGO_PKG_VERSION")
+        )),
+        out.join(format!("agent-pxe_{}.deb", architecture(target)?)),
+    ])
 }
 
 #[cfg(test)]
@@ -576,6 +721,17 @@ mod tests {
     }
 
     #[test]
+    fn an_ar_member_has_a_60_byte_header_and_an_even_length() {
+        let a = ar(&[("debian-binary", b"2.0\n".to_vec()), ("x", b"odd".to_vec())]);
+        assert_eq!(a.len(), 8 + 60 + 4 + 60 + 4);
+        assert_eq!(
+            &a[8..68],
+            b"debian-binary   0           0     0     100644  4         `\n"
+        );
+        assert_eq!(&a[a.len() - 4..], b"odd\n");
+    }
+
+    #[test]
     fn the_deepest_remap_comes_last_and_the_user_name_is_not_remapped() {
         let r = remaps(&marks());
         let flags: Vec<&str> = r.split('\x1f').collect();
@@ -620,6 +776,9 @@ mod tests {
         let home = [("the home directory", "/home/u".to_owned())];
         assert_eq!(found(b"cd /home/u", &home), ["the home directory"]);
         assert!(found(b"/home/user/x", &home).is_empty());
+        let cargo = [("cargo's home", "/cargo".to_owned())];
+        assert!(found(b"/build/cargo/registry", &cargo).is_empty());
+        assert_eq!(found(b"at /cargo/registry", &cargo), ["cargo's home"]);
     }
 
     /// A one-member GNU tar header with the given owner fields.

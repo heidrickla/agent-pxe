@@ -12,7 +12,7 @@ menuentry "agent-pxe: Debian 13 installer, erases the disk" {
 	# The installer runs on the screen, which every machine has. No console=ttyS0 anywhere on
 	# this line: the installer then runs on the serial port whatever the order, and a machine
 	# without one never fetches the preseed.
-	linux (http,{{server}})/debian-installer/amd64/linux console=tty0 auto=true priority=critical url=http://{{server}}/preseed/debian-13.cfg ---
+	linux (http,{{server}}:{{http_port}})/debian-installer/amd64/linux console=tty0 auto=true priority=critical url=http://{{server}}:{{http_port}}/preseed/debian-13.cfg ---
 	echo "agent-pxe: initrd over HTTP"
-	initrd (http,{{server}})/debian-installer/amd64/initrd.gz
+	initrd (http,{{server}}:{{http_port}})/debian-installer/amd64/initrd.gz
 }
