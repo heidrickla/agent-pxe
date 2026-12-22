@@ -34,7 +34,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The notes are this version's section of CHANGELOG.md.
+          awk -v head="## ${GITHUB_REF_NAME#v} " 'index($0, "## ") == 1 { on = index($0, head) == 1; next } on' CHANGELOG.md > target/package/notes.md
+          test -s target/package/notes.md
           cd target/package
-          gh release create "$GITHUB_REF_NAME" --draft --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md." \
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md \
             agent-pxe_amd64.deb agent-pxe_amd64.deb.sha256 agent-pxe_arm64.deb agent-pxe_arm64.deb.sha256 \
             agent-pxe-*.tar.gz agent-pxe-*.tar.gz.sha256

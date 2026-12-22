@@ -1,8 +1,8 @@
 # agent-pxe
 
-A network boot server and UEFI boot loader in Rust: the server answers PXE and UEFI HTTP boot clients as proxyDHCP beside an existing DHCP server and serves them over TFTP and HTTP, and the loader fetches a menu from it and chainloads installers and utilities.
+Install Debian on the machines of your network without a USB stick: a network boot server that works beside the DHCP server you have, set up with one command, and a UEFI boot loader, both in Rust.
 
-![The agent-pxe loader's menu in QEMU with OVMF](docs/screenshots/loader-menu.png)
+![The menu of the agent-pxe boot loader, on a virtual machine](docs/screenshots/loader-menu.png)
 
 ## Install
 
@@ -25,7 +25,16 @@ Setup asks which machines may start from the network (by MAC address) and whethe
 
 `sudo apt remove agent-pxe` stops the server and opens the computer again, and keeps the answers, the installer files and the logs. `sudo apt purge agent-pxe` deletes those too.
 
-To set it up without questions, write the answers to a file. Setup shows its plan for it, and `--yes` carries the plan out:
+## Install a machine
+
+1. Run `sudo agent-pxe setup` and give it the machine's MAC address, such as `52:54:00:12:34:56`. Say yes to starting the server.
+2. On the machine, choose network boot in the firmware's boot menu (often F12). It has to start in UEFI mode.
+3. The menu "agent-pxe: Debian 13 installer, asks before it changes the disk" appears and starts after ten seconds. No disk changes before you agree to it there.
+4. `sudo journalctl -u agent-pxe` on the server shows what the machine asked for and got.
+
+## Set it up without questions
+
+Write the answers to a file. Setup shows its plan for it, and `--yes` carries the plan out:
 
 ```toml
 interface = "eth0"
@@ -43,85 +52,39 @@ sudo agent-pxe setup --answers answers.toml --yes
 
 To install by hand or serve something other than Debian, see [docs/DEPLOY.md](docs/DEPLOY.md).
 
-## Build
-
-```sh
-cargo install --locked --git https://github.com/heidrickla/agent-pxe agent-pxe
-```
-
-The loader is built from a clone:
-
-```sh
-cargo build --release --manifest-path loader/Cargo.toml --target x86_64-unknown-uefi
-```
-
-It writes `pxe-loader.efi` and `testapp.efi` under `loader/target/x86_64-unknown-uefi/release/`.
-
-## Example
-
-Boot the loader in QEMU with OVMF against a test server, inside a private network namespace (nothing reaches a real interface), from a clone after the loader build above:
-
-```sh
-cargo run --release --manifest-path loader/Cargo.toml -p loader-e2e -- --loader loader/target/x86_64-unknown-uefi/release/pxe-loader.efi --testapp loader/target/x86_64-unknown-uefi/release/testapp.efi --work w default-local
-```
-
-Expected output, after about a minute:
-
-```text
-PASS default-local
-1/1 scenarios passed; logs under w
-```
-
-`w/default-local/dump-0.ppm` is QEMU's screendump of the menu (the image above), and `serial.log` and `events.log` beside it hold the loader's console and the reports it posted.
-
 ## Requirements
 
 | For | Needs |
 |---|---|
-| Building | Rust 1.98 or newer; the `x86_64-unknown-uefi` target for the loader (`rustup target add x86_64-unknown-uefi`); `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` for the packages |
 | The server | Debian 13 or Ubuntu 24.04 on x86_64 or arm64, one network interface per served VLAN, and an existing DHCP server on each. By hand: any Linux with systemd and `nftables` |
-| Boot clients | x86_64 UEFI firmware with PXE or UEFI HTTP boot |
-| End-to-end tests | Linux with `qemu-system-x86`, `ovmf` and `unshare` (util-linux); `cargo xtask e2e` runs as root (see [docs/development.md](docs/development.md)) |
+| The machines | x86_64 UEFI firmware with PXE or UEFI HTTP boot |
+| Building it | Rust 1.98.1 ([docs/development.md](docs/development.md)) |
 
 ## Features
 
 | Part | What it does |
 |---|---|
-| proxyDHCP | Parses and builds BOOTP/DHCP with the PXE options (RFC 2132, 4578, 3396), answers on UDP 67 and 4011 beside the site's DHCP server, and logs the trace of every decision. |
-| TFTP | Read-only RFC 1350 server with `blksize`, `tsize`, `timeout` and `windowsize` (RFC 2347 to 2349, 7440). |
-| HTTP | HTTP/1.1 GET and HEAD with byte ranges, and the loader's reporting routes (events, console text, screenshots) with per-route body caps. |
-| Admission | An answer-only list of MACs and a protected list of MACs and SMBIOS UUIDs decide every DHCP, TFTP and HTTP answer; `hold = true` under `[static]` silences the server. |
-| Firewall | `agent-pxe render-firewall` prints the nftables ruleset for the configuration; the server compares the loaded ruleset with it at start and every 2 s and stops answering on a mismatch. |
-| Multi-homing | One listener set per served interface, bound with `SO_BINDTODEVICE`; answers leave by the interface the request came in on. |
-| Generated content | Vendor configuration (a grub `grub.cfg`, a Debian preseed) rendered from templates per client. |
-| Events | Append-only JSON lines of every offer, transfer and report in `<log_dir>/events.jsonl` and on standard output. |
-| Self-check | `agent-pxe selfcheck` checks interfaces, forwarding, ports, served roots, the protected list and the ruleset before the unit starts the server. |
-| Wake-on-LAN | `agent-pxe wol --vlan <n> --mac <mac>` sends a magic packet on a served VLAN. |
-| UEFI loader | Finds the server and its own MAC, fetches the menu over HTTP or TFTP, boots the local disk by default, chainloads an EFI image after its sha256 matches, asks for a typed word before a disk-erasing entry, and reports each step, its console text, Secure Boot state and screenshots. |
 | Setup | `agent-pxe setup` asks, checks the computer and the network, shows its plan, and undoes a run that fails. |
-| Packages | `cargo xtask package` builds a reproducible Debian package and a tar (static binary, systemd units, example configuration); `--verify` builds them twice from different roots and requires identical bytes. |
+| proxyDHCP | Answers PXE and UEFI HTTP boot clients beside your DHCP server, which keeps giving out the addresses. |
+| TFTP and HTTP | Read-only file serving, with the TFTP options for block size and window and HTTP byte ranges. |
+| Who is answered | Only the machines you list. A protected list of MAC addresses and SMBIOS UUIDs is never answered, whatever else is set. |
+| Firewall | nftables rules made from the configuration are loaded with the server. It compares them every 2 seconds and stops answering when they differ. |
+| Several networks | One set of listeners per interface; an answer leaves by the interface the request came in on. |
+| Generated files | A grub menu and a Debian preseed made from templates for each machine. |
+| Event log | One JSON line for every offer, transfer and report. |
+| Self-check | `sudo agent-pxe selfcheck --config /etc/agent-pxe/agent-pxe.toml` checks interfaces, ports, served files and firewall rules, and runs before each start. |
+| Wake-on-LAN | `agent-pxe wol --config <file> --vlan <n> --mac <mac>` wakes a machine on a served network. |
+| UEFI boot loader | Fetches a menu from the server, boots the local disk by default, starts an EFI image only when its SHA-256 matches, asks for a typed word before an entry that erases a disk, and reports each step with screenshots. Built from a clone. |
+| Packages | Debian packages and tar archives for x86_64 and arm64, with one static program. |
 
-The control CLI and MCP server (`pxectl`), webhooks, the status page, the payload catalog and the machine drivers are specified in [docs/SPEC.md](docs/SPEC.md) and scheduled in [docs/PLAN.md](docs/PLAN.md).
-
-## Run
-
-```sh
-agent-pxe selfcheck --config /etc/agent-pxe/agent-pxe.toml --json
-agent-pxe render-firewall --config /etc/agent-pxe/agent-pxe.toml
-agent-pxe serve --config /etc/agent-pxe/agent-pxe.toml
-```
-
-[deploy/agent-pxe.toml](deploy/agent-pxe.toml) is the example configuration for one interface and one answered machine; setup writes the same kind of file.
+The control CLI and MCP server (`pxectl`), webhooks, a status page and machine drivers are designed in [docs/SPEC.md](docs/SPEC.md) and scheduled in [docs/PLAN.md](docs/PLAN.md).
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| The loader build stops with ``can't find crate for `core` `` | Add the target: `rustup target add x86_64-unknown-uefi`. |
-| `loader-e2e` fails with `path must be shorter than SUN_LEN` | The work directory's path is too long for its Unix sockets; pass a short relative path such as `--work w`. |
-| OVMF never sends a DISCOVER under QEMU | OVMF 2025.02 offers network boot only with a random number generator; keep `virtio-rng-pci` on the QEMU line. |
-| A machine shows "Start PXE over IPv4" and goes on | Its MAC is not the listed one, or it is not in UEFI mode: `sudo nft list table inet agent_pxe` counts what was dropped, `sudo journalctl -u agent-pxe` shows what was answered. |
-| `agent-pxe selfcheck` reports `<iface> is up with an IPv4 address` failed | The configuration names an interface this host lacks; set `[[interface]] name` and `vlan` to the host's served interface. |
+| A machine shows "Start PXE over IPv4" and goes on | Its MAC address is not the one you listed, or it is not in UEFI mode. `sudo nft list table inet agent_pxe` counts what was dropped, `sudo journalctl -u agent-pxe` shows what was answered. |
+| The self-check reports `<iface> is up with an IPv4 address` failed | The interface was renamed or has no address. Run `sudo agent-pxe setup` again and choose the right one. |
 
 ## Documentation
 
@@ -130,7 +93,8 @@ agent-pxe serve --config /etc/agent-pxe/agent-pxe.toml
 | [docs/SPEC.md](docs/SPEC.md) | Goals, decisions, architecture, wire behaviors and the RFCs they follow, configuration, the loader protocol, the control surface, the agent workflow, webhooks, boot visibility, protected machines, Windows, Secure Boot, threat model. |
 | [docs/PLAN.md](docs/PLAN.md) | Milestones, how each is verified, the end-to-end test environment. |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Installing by hand from the release tar, the configuration, and what the service may do. |
-| [docs/development.md](docs/development.md) | Gates, tests and how to contribute. |
+| [docs/development.md](docs/development.md) | Contribution guide: building, the boot loader, gates, tests, releases. |
+| [CHANGELOG.md](CHANGELOG.md) | Changes by version. |
 
 ## License
 

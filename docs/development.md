@@ -1,5 +1,40 @@
 # Development
 
+## Build
+
+```sh
+cargo build --release --locked -p agent-pxe
+cargo build --locked --manifest-path loader/Cargo.toml --release --target x86_64-unknown-uefi
+cargo xtask package
+```
+
+The first builds the server, the second the boot loader (`pxe-loader.efi` and `testapp.efi` under `loader/target/x86_64-unknown-uefi/release/`), the third the Debian package and the tar. `rust-toolchain.toml` names Rust 1.98.1 and the targets. The server alone, without a clone: `cargo install --locked --git https://github.com/heidrickla/agent-pxe agent-pxe`.
+
+## Boot the loader in QEMU
+
+Boot the loader in QEMU with OVMF against a test server, inside a private network namespace (nothing reaches a real interface), from a clone after the loader build above:
+
+```sh
+cargo run --release --manifest-path loader/Cargo.toml -p loader-e2e -- --loader loader/target/x86_64-unknown-uefi/release/pxe-loader.efi --testapp loader/target/x86_64-unknown-uefi/release/testapp.efi --work w default-local
+```
+
+Expected output, after about a minute:
+
+```text
+PASS default-local
+1/1 scenarios passed; logs under w
+```
+
+`w/default-local/dump-0.ppm` is QEMU's screendump of the menu (the image in the README), and `serial.log` and `events.log` beside it hold the loader's console and the reports it posted.
+
+| Symptom | Fix |
+|---|---|
+| The loader build stops with ``can't find crate for `core` `` | Add the target: `rustup target add x86_64-unknown-uefi`. |
+| `loader-e2e` fails with `path must be shorter than SUN_LEN` | The work directory's path is too long for its Unix sockets; pass a short relative path such as `--work w`. |
+| OVMF never sends a DISCOVER under QEMU | OVMF 2025.02 offers network boot only with a random number generator; keep `virtio-rng-pci` on the QEMU line. |
+
+It needs `qemu-system-x86`, `ovmf` and `unshare` (util-linux).
+
 ## Gates
 
 A change passes these before it lands; `gates.toml` lists them and the forge and GitHub CI run the same steps.
@@ -38,6 +73,12 @@ Each run removes what it made on exit, failure or signal and keeps its run direc
 | `xtask/` | Server end-to-end tests and release packaging. |
 | `deploy/` | Example configuration, templates, protected list, systemd units and the Debian package's scripts. |
 | `vendor/guided-setup/` | The crate behind `agent-pxe setup`, exactly as one commit of its own repository has it. Change it there, then `vendor/guided-setup/vendor.sh update <clone>`. |
+
+## Releases
+
+1. Set the version in `Cargo.toml` and `loader/Cargo.toml`, and in the tar's name in [DEPLOY.md](DEPLOY.md). Give the CHANGELOG a dated section for it.
+2. Push the tag `v<version>` to GitHub. `.github/workflows/release.yml` builds the packages and puts them on a draft release with that CHANGELOG section as its notes.
+3. Check that the draft holds `agent-pxe_amd64.deb`, `agent-pxe_arm64.deb`, a tar for each architecture and a `.sha256` for each file, then publish it. The README's install command downloads from the latest published release.
 
 ## Contributing
 
