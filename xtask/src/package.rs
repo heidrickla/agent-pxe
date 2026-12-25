@@ -6,9 +6,14 @@
 //! time. The binary is built in the `ship` profile (no debug information, symbols stripped) with
 //! the host's paths remapped, and the tar is refused if any member or member header holds the
 //! workspace root, the home directory, cargo's or rustup's home, or the user name as a path
-//! component. `--verify` builds it twice, from copies of the tree under two roots with two
-//! home directories, user names and target directories, and requires the two tars to be
-//! byte-identical and clean of all of them.
+//! component. `--verify` builds it twice at once, from copies of the tree under two roots with
+//! two home directories, user names and target directories, and requires the two tars to be
+//! byte-identical and clean of all of them. Each copy's build is this program again, given the
+//! copy as `--root` and its target directory as `--targets`. The copies and their target
+//! directories stay in `--scratch` (`package-verify` in the target directory by default), and a
+//! later run writes only the files that changed, so cargo builds again only what they reach.
+//! `--scratch` without `--verify` builds the first of the two copies alone: its paths are the
+//! same wherever the workspace is, so what it built of the dependencies stays usable.
 //!
 //! Beside the tar, the same files as a Debian package, `agent-pxe_<architecture>.deb`: the
 //! binary and the units under `/usr`, the system user, and the maintainer scripts of
@@ -482,51 +487,75 @@ fn record_sum(tar: &Path) -> Result<String, String> {
 
 /// Builds the package for `target` here; with `verify`, builds it twice from copies of the
 /// tree under other roots, homes, user names and target directories, requires the tars to be
-/// byte-identical, and ships the first. Returns the path and sha256 of the tar and the package.
-pub(crate) fn run(target: &str, verify: bool) -> Result<Vec<(PathBuf, String)>, String> {
-    let root = root();
-    let targets = target_dir()?;
-    if !verify {
+/// byte-identical, and ships the first; with `scratch` alone, builds and ships that first.
+/// Returns the path and sha256 of the tar and the package.
+/// `place` is another tree to build, with its target directory: a copy `--verify` made.
+/// `scratch` is where the copies are.
+pub(crate) fn run(
+    target: &str,
+    verify: bool,
+    place: Option<(PathBuf, PathBuf)>,
+    scratch: Option<PathBuf>,
+) -> Result<Vec<(PathBuf, String)>, String> {
+    let (root, targets) = match place {
+        Some(place) => place,
+        None => (root(), target_dir()?),
+    };
+    if !verify && scratch.is_none() {
         return build(&root, &targets, target, &host_marks(&root))?
             .into_iter()
             .map(|f| record_sum(&f).map(|sum| (f, sum)))
             .collect();
     }
-    let scratch = targets.join("package-verify");
-    let result = verify_in(&root, &targets, &scratch, target);
-    let cleaned = std::fs::remove_dir_all(&scratch);
-    let shipped = result?;
-    cleaned.map_err(|e| format!("{}: {e}", scratch.display()))?;
-    Ok(shipped)
+    let scratch = scratch.unwrap_or_else(|| targets.join("package-verify"));
+    let copies = VERIFY_BUILDS.iter().take(if verify { 2 } else { 1 });
+    build_copies(&root, &targets, &scratch, target, copies)
 }
 
-/// The two builds of `--verify` under `scratch`, compared and scanned.
-fn verify_in(
+/// Makes `copy` hold `files` of `root` and nothing else, leaving a file that is already as it
+/// should be untouched: cargo takes a source as changed by its time.
+fn sync_copy(root: &Path, files: &[PathBuf], copy: &Path) -> Result<(), String> {
+    if copy.exists() {
+        for old in tree_files(copy)?.iter().filter(|f| !files.contains(f)) {
+            let old = copy.join(old);
+            std::fs::remove_file(&old).map_err(|e| format!("{}: {e}", old.display()))?;
+        }
+    }
+    for f in files {
+        let (from, to) = (root.join(f), copy.join(f));
+        let bytes = std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
+        if std::fs::read(&to).is_ok_and(|old| old == bytes) {
+            continue;
+        }
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&to, bytes).map_err(|e| format!("{}: {e}", to.display()))?;
+    }
+    Ok(())
+}
+
+/// The builds of `copies` under `scratch`, compared and scanned.
+fn build_copies(
     root: &Path,
     targets: &Path,
     scratch: &Path,
     target: &str,
+    copies: impl Iterator<Item = &'static (&'static str, &'static str)>,
 ) -> Result<Vec<(PathBuf, String)>, String> {
-    if scratch.exists() {
-        std::fs::remove_dir_all(scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
-    }
     let files = tree_files(root)?;
+    let homes = scratch.join("homes");
+    if homes.exists() {
+        std::fs::remove_dir_all(&homes).map_err(|e| format!("{}: {e}", homes.display()))?;
+    }
     // Every root, home and user name involved, the invoking one included.
     let mut marks = host_marks(root);
-    let mut builds = Vec::new();
-    for (i, (place, user)) in VERIFY_BUILDS.iter().enumerate() {
-        let copy = scratch.join(place);
-        for f in &files {
-            let dest = copy.join(f);
-            if let Some(dir) = dest.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            }
-            let from = root.join(f);
-            std::fs::copy(&from, &dest).map_err(|e| format!("{}: {e}", from.display()))?;
-        }
-        let home = scratch.join(format!("home{i}")).join(user);
+    let mut places = Vec::new();
+    for (i, (place, user)) in copies.enumerate() {
+        let copy = scratch.join("trees").join(place);
+        sync_copy(root, &files, &copy)?;
+        let home = homes.join(i.to_string()).join(user);
         let built = scratch.join(format!("target{i}"));
-        let made = build_as(&copy, &home, user, &built, target)?;
         marks.push(("a verify root", copy.to_string_lossy().into_owned()));
         marks.push(("a verify home", home.to_string_lossy().into_owned()));
         marks.push((
@@ -534,11 +563,22 @@ fn verify_in(
             built.to_string_lossy().into_owned(),
         ));
         marks.push(("a verify user name", format!("/{user}")));
-        builds.push(made);
+        places.push((copy, home, *user, built));
     }
-    let [first, second] = builds.as_slice() else {
-        return Err("verify made other than two builds".into());
-    };
+    let builds = std::thread::scope(|s| {
+        let running: Vec<_> = places
+            .iter()
+            .map(|(copy, home, user, built)| {
+                s.spawn(move || build_as(copy, home, user, built, target))
+            })
+            .collect();
+        running
+            .into_iter()
+            .map(|b| b.join().map_err(|_| "a verify build panicked".to_owned())?)
+            .collect::<Result<Vec<_>, String>>()
+    })?;
+    let first = builds.first().ok_or("no copy was built")?;
+    let second = builds.last().unwrap_or(first);
     first
         .iter()
         .zip(second)
@@ -621,7 +661,7 @@ fn tree_files(root: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-/// Runs `cargo xtask package` in the copy at `root`, as `user` with `home`, building into
+/// Runs this program's `package` on the copy at `root`, as `user` with `home`, building into
 /// `targets`, offline; cargo's and rustup's homes are reached through links in `home`.
 fn build_as(
     root: &Path,
@@ -638,10 +678,14 @@ fn build_as(
     std::fs::create_dir_all(home).map_err(|e| e.to_string())?;
     symlink(&cargo_home, home.join(".cargo")).map_err(|e| e.to_string())?;
     symlink(&rustup_home, home.join(".rustup")).map_err(|e| e.to_string())?;
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = std::process::Command::new("timeout");
     cmd.arg("3600")
-        .arg("cargo")
-        .args(["xtask", "package", "--target", target])
+        .arg(me)
+        .args(["package", "--target", target, "--root"])
+        .arg(root)
+        .arg("--targets")
+        .arg(targets)
         .current_dir(root)
         .env_clear()
         .env("PATH", var("PATH").unwrap_or_default())
@@ -657,7 +701,7 @@ fn build_as(
     if let Some(t) = var("RUSTUP_TOOLCHAIN") {
         cmd.env("RUSTUP_TOOLCHAIN", t);
     }
-    let out = cmd.output().map_err(|e| format!("cargo: {e}"))?;
+    let out = cmd.output().map_err(|e| format!("timeout: {e}"))?;
     if !out.status.success() {
         return Err(format!(
             "the build in {} failed: {}{}",

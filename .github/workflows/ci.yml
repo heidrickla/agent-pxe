@@ -35,7 +35,22 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/$d.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$v/$d.tar.gz"
           echo "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f  $RUNNER_TEMP/$d.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/$d.tar.gz" --strip-components=1 -C "$HOME/.cargo/bin" "$d/cargo-deny"
-          cargo install --locked cargo-nextest@0.9.146
+          v=0.9.146
+          n=cargo-nextest-$v-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL -o "$RUNNER_TEMP/$n" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$v/$n"
+          echo "b64617e8640624e8f9ba99819e37d7971154e97836d7ae4774fed4715501a6aa  $RUNNER_TEMP/$n" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$n" -C "$HOME/.cargo/bin"
+
+      # What the forge's workflow keeps: a pull request reads main's copy and writes only its own.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+            loader/target
+            ~/.cache/package-verify
+          key: ${{ runner.os }}-agent-pxe-1.98.1-${{ hashFiles('Cargo.lock', 'loader/Cargo.lock', 'Cargo.toml', 'xtask/src/package.rs') }}
 
       - name: Format
         run: |
@@ -58,8 +73,8 @@ jobs:
 
       - name: Package reproducibility
         run: |
-          cargo xtask package --verify
-          cargo xtask package --target aarch64-unknown-linux-musl
+          cargo xtask package --verify --scratch ~/.cache/package-verify
+          cargo xtask package --target aarch64-unknown-linux-musl --scratch ~/.cache/package-verify
 
       - name: Loader
         run: |

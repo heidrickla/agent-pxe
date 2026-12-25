@@ -41,7 +41,8 @@ jobs:
             ~/.cargo/registry/cache
             target
             loader/target
-          key: ${{ runner.os }}-agent-pxe-1.98.1-${{ hashFiles('Cargo.lock', 'loader/Cargo.lock') }}
+            ~/.cache/package-verify
+          key: ${{ runner.os }}-agent-pxe-1.98.1-${{ hashFiles('Cargo.lock', 'loader/Cargo.lock', 'Cargo.toml', 'xtask/src/package.rs') }}
 
       - name: Format
         timeout-minutes: 5
@@ -69,8 +70,8 @@ jobs:
       - name: Package reproducibility
         timeout-minutes: 30
         run: |
-          cargo xtask package --verify
-          cargo xtask package --target aarch64-unknown-linux-musl
+          cargo xtask package --verify --scratch ~/.cache/package-verify
+          cargo xtask package --target aarch64-unknown-linux-musl --scratch ~/.cache/package-verify
 
       - name: Loader
         timeout-minutes: 15

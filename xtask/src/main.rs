@@ -33,7 +33,7 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: cargo xtask e2e multihome
        cargo xtask e2e debian [--install [--reinstall]] [--no-serial] [--max-minutes <n>]
        cargo xtask e2e unit
-       cargo xtask package [--target <triple>] [--verify]
+       cargo xtask package [--target <triple>] [--verify] [--scratch <dir>]
        xtask addr-server --interface <if> --server <ip> --pool <first>-<last>
        xtask dhcp-probe --interface <if> [--mac <mac>] --window-ms <n>
        xtask wol-listen --interface <if> --window-ms <n>
@@ -170,9 +170,16 @@ fn run(args: &[String]) -> Result<bool, String> {
         }
         "package" => {
             let f = Flags::parse(rest, &["verify"])?;
+            let place = match (f.get("root"), f.get("targets")) {
+                (Some(root), Some(targets)) => Some((root.into(), targets.into())),
+                (None, None) => None,
+                _ => return Err("--root and --targets go together".into()),
+            };
             for (file, sum) in package::run(
                 f.get("target").unwrap_or(package::DEFAULT_TARGET),
                 f.has("verify"),
+                place,
+                f.get("scratch").map(Into::into),
             )? {
                 println!("{sum}  {}", file.display());
             }
