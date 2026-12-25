@@ -1,9 +1,11 @@
 name: Release
 
-# A version tag builds the packages and drafts the release; a person publishes the draft.
+# A version tag builds the packages and drafts the release; a person publishes the draft. Started by hand it
+# builds and checks the same packages and drafts nothing.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,14 +25,31 @@ jobs:
           rustup default 1.98.1
 
       - name: The tag is the version
+        if: github.ref_type == 'tag'
         run: test "$GITHUB_REF_NAME" = "v$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "agent-pxe").version')"
 
+      # What CI's run on main keeps, read only: the key and the paths are CI's. A version bump changes the key,
+      # so a tag whose commit CI has not finished takes the newest build before it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+            loader/target
+            ~/.cache/package-verify
+          key: ${{ runner.os }}-agent-pxe-1.98.1-${{ hashFiles('Cargo.lock', 'loader/Cargo.lock', 'Cargo.toml', 'xtask/src/package.rs') }}
+          restore-keys: ${{ runner.os }}-agent-pxe-1.98.1-
+
+      # The packages of the run that filled the cache go first: the release takes its files by pattern.
       - name: Packages
         run: |
-          cargo xtask package --verify
-          cargo xtask package --target aarch64-unknown-linux-musl
+          rm -rf target/package
+          cargo xtask package --verify --scratch ~/.cache/package-verify
+          cargo xtask package --target aarch64-unknown-linux-musl --scratch ~/.cache/package-verify
 
       - name: Draft the release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
