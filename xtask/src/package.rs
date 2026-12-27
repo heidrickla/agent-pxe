@@ -162,18 +162,23 @@ fn remaps(marks: &[(&'static str, String)]) -> String {
 /// a name, so `/root` does not match the preseed's `passwd/root-login` but does match a
 /// string that ends in `/root`. A path counts only from its root: a cargo home of `/cargo` is
 /// not in the remapped `/build/cargo`. The user name counts anywhere in a path.
+///
+/// The text's own search finds the candidates: it is optimized even in this unoptimized program.
+/// A byte that is no text becomes a mark no path holds, so it ends a component as before.
 fn found(bytes: &[u8], marks: &[(&'static str, String)]) -> Vec<&'static str> {
+    let text = String::from_utf8_lossy(bytes);
+    let ends = |i: Option<usize>| {
+        i.and_then(|i| text.as_bytes().get(i))
+            .is_none_or(|&b| !continues(b))
+    };
     let mut out: Vec<&'static str> = Vec::new();
     for (what, m) in marks {
-        let m = m.trim_end_matches('/').as_bytes();
+        let m = m.trim_end_matches('/');
         if m.is_empty() || out.contains(what) {
             continue;
         }
-        let hit = bytes.windows(m.len()).enumerate().any(|(i, w)| {
-            let before = i.checked_sub(1).and_then(|i| bytes.get(i));
-            w == m
-                && bytes.get(i + m.len()).is_none_or(|&b| !continues(b))
-                && (*what == "the user name" || before.is_none_or(|&b| !continues(b)))
+        let hit = text.match_indices(m).any(|(i, _)| {
+            ends(Some(i + m.len())) && (*what == "the user name" || ends(i.checked_sub(1)))
         });
         if hit {
             out.push(what);
@@ -595,7 +600,10 @@ fn same(
 ) -> Result<(PathBuf, String), String> {
     // The package's own tars were each scanned as they were made, and `ar` adds only sizes.
     if first.extension().is_some_and(|e| e == "gz") {
-        for tar in [first, second] {
+        // Without `--verify` both are the one build's.
+        let mut tars = vec![first, second];
+        tars.dedup();
+        for tar in tars {
             scan(tar, marks)?;
         }
     }
@@ -823,6 +831,38 @@ mod tests {
         let cargo = [("cargo's home", "/cargo".to_owned())];
         assert!(found(b"/build/cargo/registry", &cargo).is_empty());
         assert_eq!(found(b"at /cargo/registry", &cargo), ["cargo's home"]);
+    }
+
+    /// Every text of up to six bytes over a small alphabet, against the rule written out byte by
+    /// byte: marks at both ends, beside each other, and beside bytes that are no text.
+    #[test]
+    fn the_search_finds_what_the_rule_byte_by_byte_finds() {
+        let rule = |bytes: &[u8], what: &str, m: &[u8]| {
+            (0..bytes.len()).any(|i| {
+                bytes[i..].starts_with(m)
+                    && bytes.get(i + m.len()).is_none_or(|&b| !continues(b))
+                    && (what == "the user name" || i == 0 || !continues(bytes[i - 1]))
+            })
+        };
+        let marks = [
+            ("the user name", "/u".to_owned()),
+            ("the home directory", "/u/u".to_owned()),
+        ];
+        let mut texts = vec![Vec::new()];
+        for _ in 0..7 {
+            for text in &texts {
+                let expected: Vec<&str> = marks
+                    .iter()
+                    .filter(|(what, m)| rule(text, what, m.as_bytes()))
+                    .map(|(what, _)| *what)
+                    .collect();
+                assert_eq!(found(text, &marks), expected, "{text:?}");
+            }
+            texts = texts
+                .iter()
+                .flat_map(|t| b"/u\0\xff\xc3".iter().map(move |b| [t, &[*b][..]].concat()))
+                .collect();
+        }
     }
 
     /// A one-member GNU tar header with the given owner fields.

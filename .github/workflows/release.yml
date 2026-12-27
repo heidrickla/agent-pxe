@@ -43,6 +43,8 @@ jobs:
 
       # The packages of the run that filled the cache go first: the release takes its files by pattern.
       - name: Packages
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0 # as CI built what the cache holds
         run: |
           rm -rf target/package
           cargo xtask package --verify --scratch ~/.cache/package-verify

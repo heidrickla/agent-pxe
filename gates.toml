@@ -1,4 +1,4 @@
-# The gates a change passes before it lands: the steps of the forge CI (.gitea/workflows/ci.yml),
+# The gates a change passes before it lands: the gates of CI (.github/gates.mk),
 # except `cargo test --doc`, which the workspace has no doctests for. Each runs when a path it
 # builds from changed; fmt runs on every change, since a landing needs at least one gate.
 
