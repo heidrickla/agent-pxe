@@ -349,19 +349,35 @@ fn no_ack_after_retries_ends_with_error_0_and_an_event() {
     let mut cfg = config();
     cfg.retransmit = Duration::from_millis(50);
     cfg.retries = 2;
+    // Test retry exhaustion, not the whole-transfer time bound. A 100-byte
+    // fixture at the default 16 KiB/s leaves only 6 ms beyond the 150 ms
+    // retry budget for real scheduling and reads. One short final block at
+    // the minimum allowed rate leaves nearly 500 ms of separate allowance.
+    cfg.min_rate = 1024;
     let h = start(cfg);
-    write_file(&h, "t.bin", 100);
+    let data = write_file(&h, "t.bin", 511);
     let c = Client::new();
     c.rrq(h.addr, b"t.bin", &[]);
-    for _ in 0..3 {
-        assert!(
-            matches!(c.recv().0, Packet::Data { block: 1, .. }),
-            "first send and two retries"
-        );
+    let (first, tid) = c.recv();
+    assert_eq!(first, Packet::Data { block: 1, data });
+    for _ in 0..cfg.retries {
+        assert_eq!(c.recv(), (first.clone(), tid), "same unacknowledged block");
     }
-    assert!(matches!(c.recv().0, Packet::Error { code: 0, .. }));
+    let message = "timed out waiting for an acknowledgement";
+    assert_eq!(
+        c.recv(),
+        (
+            Packet::Error {
+                code: 0,
+                message: message.into()
+            },
+            tid
+        )
+    );
     assert!(matches!(h.event(), TftpEvent::Started { .. }));
-    assert!(matches!(h.event(), TftpEvent::Error { code: 0, .. }));
+    assert!(
+        matches!(h.event(), TftpEvent::Error { code: 0, message: actual, .. } if actual == message)
+    );
 }
 
 #[test]

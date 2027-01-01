@@ -330,6 +330,43 @@ fn timeout_resends_the_window_then_fails_with_error_0_after_the_retries() {
 }
 
 #[test]
+fn the_whole_transfer_bound_trumps_remaining_retries_after_a_delayed_wakeup() {
+    let now = Instant::now();
+    let cfg = Config {
+        retransmit: Duration::from_millis(50),
+        retries: 2,
+        ..Config::default()
+    };
+    let mut src = file(100);
+    let (mut t, first) = begin(&rrq(&[]), src.len() as u64, &cfg, now, &mut src);
+    assert_eq!(data_blocks(&first), vec![1]);
+    assert_eq!(t.deadline(), Some(now + Duration::from_millis(50)));
+    // The first timeout was serviced late. One retry is still unused, but
+    // the 150 ms retry budget plus 100 bytes at 16 KiB/s is less than 157 ms.
+    let retry = tick(&mut t, now + Duration::from_millis(100), &mut src);
+    assert_eq!(data_blocks(&retry), vec![1]);
+    assert_eq!(t.deadline(), Some(now + Duration::from_millis(150)));
+    let expired = tick(&mut t, now + Duration::from_millis(157), &mut src);
+    let message = "transfer passed its time bound";
+    assert_eq!(
+        sent(&expired),
+        vec![Packet::Error {
+            code: 0,
+            message: message.into()
+        }]
+    );
+    assert_eq!(
+        expired.last(),
+        Some(&Action::Failed {
+            code: 0,
+            message: message.into(),
+            told_client: true
+        })
+    );
+    assert_eq!(t.deadline(), None);
+}
+
+#[test]
 fn an_ack_resets_the_retries() {
     let now = Instant::now();
     let step = Duration::from_millis(1000);
