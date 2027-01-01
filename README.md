@@ -14,16 +14,16 @@ sudo apt install "./agent-pxe_$(dpkg --print-architecture).deb"
 sudo agent-pxe setup
 ```
 
-Setup asks which machines may start from the network (by MAC address) and whether to start the server. It then shows every change it will make and makes none before you say yes. After it, a listed x86_64 UEFI machine that starts from the network gets Debian 13's installer, which asks its questions on that machine's screen.
+Setup asks which MAC addresses may boot, shows its plan, and applies it only with your approval. Listed x86_64 UEFI machines receive the interactive Debian 13 installer.
 
-- Your router keeps giving out addresses; the server only adds the boot files. Setup first asks the network who answers there, and advises against starting beside another boot server.
+- Your existing DHCP server gives out addresses. Setup checks for competing boot servers before starting.
 - Every machine you did not list is ignored.
 - Erasing a disk without a question is off. Turning it on takes the machine's MAC address, typed again.
 - Run `sudo agent-pxe setup` again to change an answer; the others stay as they are. A run that fails puts everything back.
-- It does not run on a computer that passes traffic between networks (a router, a Docker or virtual machine host). A virtual machine of its own is a good place for it.
-- While the server runs, the computer accepts only SSH on port 22, port 8080 and network boot on that network. Setup names the programs this cuts off.
+- Run on a dedicated machine or VM, not a router, Docker or virtualization host forwarding traffic between networks.
+- While running, it accepts only SSH (22), HTTP (8080) and network boot on the served network; setup names the affected programs.
 
-`sudo apt remove agent-pxe` stops the server and opens the computer again, and keeps the answers, the installer files and the logs. `sudo apt purge agent-pxe` deletes those too.
+`sudo apt remove agent-pxe` stops the server and restores normal access, keeping answers, installer files and logs. `sudo apt purge agent-pxe` deletes those too.
 
 ## Install a machine
 
@@ -34,7 +34,7 @@ Setup asks which machines may start from the network (by MAC address) and whethe
 
 ## Set it up without questions
 
-Write the answers to a file. Setup shows its plan for it, and `--yes` carries the plan out:
+For unattended server setup, write the answers file; `--yes` approves its plan:
 
 ```toml
 interface = "eth0"
@@ -64,20 +64,18 @@ To install by hand or serve something other than Debian, see [docs/DEPLOY.md](do
 
 | Part | What it does |
 |---|---|
-| Setup | `agent-pxe setup` asks, checks the computer and the network, shows its plan, and undoes a run that fails. |
-| proxyDHCP | Answers PXE and UEFI HTTP boot clients beside your DHCP server, which keeps giving out the addresses. |
-| TFTP and HTTP | Read-only file serving, with the TFTP options for block size and window and HTTP byte ranges. |
-| Who is answered | Only the machines you list. A protected list of MAC addresses and SMBIOS UUIDs is never answered, whatever else is set. |
-| Firewall | nftables rules made from the configuration are loaded with the server. It compares them every 2 seconds and stops answering when they differ. |
-| Several networks | One set of listeners per interface; an answer leaves by the interface the request came in on. |
+| Setup | Checks computer/network, previews changes and rolls back failures. |
+| proxyDHCP | Supports PXE and UEFI HTTP boot beside existing DHCP. |
+| TFTP/HTTP | Read-only serving, TFTP block/window sizes and HTTP ranges. |
+| Client control | Allowlisted clients only; protected MAC addresses and SMBIOS UUIDs always excluded. |
+| Firewall | Loads configuration-derived nftables rules; rechecks every two seconds and stops answering on mismatch. |
+| Several networks | Per-interface listeners and replies on the receiving interface. |
 | Generated files | A grub menu and a Debian preseed made from templates for each machine. |
 | Event log | One JSON line for every offer, transfer and report. |
 | Self-check | `sudo agent-pxe selfcheck --config /etc/agent-pxe/agent-pxe.toml` checks interfaces, ports, served files and firewall rules, and runs before each start. |
 | Wake-on-LAN | `agent-pxe wol --config <file> --vlan <n> --mac <mac>` wakes a machine on a served network. |
-| UEFI boot loader | Fetches a menu from the server, boots the local disk by default, starts an EFI image only when its SHA-256 matches, asks for a typed word before an entry that erases a disk, and reports each step with screenshots. Built from a clone. |
+| UEFI loader | Fetches menus, defaults to local disk, checks EFI SHA-256, requires typed confirmation for disk erasure and reports progress/screenshots. Build from source. |
 | Packages | Debian packages and tar archives for x86_64 and arm64, with one static program. |
-
-The control CLI and MCP server (`pxectl`), webhooks, a status page and machine drivers are designed in [docs/SPEC.md](docs/SPEC.md) and scheduled in [docs/PLAN.md](docs/PLAN.md).
 
 ## Troubleshooting
 
@@ -90,8 +88,8 @@ The control CLI and MCP server (`pxectl`), webhooks, a status page and machine d
 
 | Document | Content |
 |---|---|
-| [docs/SPEC.md](docs/SPEC.md) | Goals, decisions, architecture, wire behaviors and the RFCs they follow, configuration, the loader protocol, the control surface, the agent workflow, webhooks, boot visibility, protected machines, Windows, Secure Boot, threat model. |
-| [docs/PLAN.md](docs/PLAN.md) | Milestones, how each is verified, the end-to-end test environment. |
+| [docs/SPEC.md](docs/SPEC.md) | Architecture, protocols, configuration, permissions, threat model and design. |
+| [docs/PLAN.md](docs/PLAN.md) | Milestones and end-to-end verification. |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Installing by hand from the release tar, the configuration, and what the service may do. |
 | [docs/development.md](docs/development.md) | Contribution guide: building, the boot loader, gates, tests, releases. |
 | [CHANGELOG.md](CHANGELOG.md) | Changes by version. |
